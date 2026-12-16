@@ -1,0 +1,244 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use std.textio.all;
+use ieee.std_logic_textio.all;
+use work.simd_types_pkg.all;
+
+entity tb_TopPipeline is
+end tb_TopPipeline;
+
+architecture sim of tb_TopPipeline is
+    constant CLK_PERIOD : time := 10 ns;
+    constant NUM_CYCLES : integer := 80;
+
+    signal clk            : std_logic := '0';
+    signal reset_bar      : std_logic := '0';
+    signal reload_bar     : std_logic := '1';
+    signal prog_data      : std_logic_vector(1599 downto 0) := (others => '0');
+
+    signal pc_debug       : std_logic_vector(5 downto 0);
+    signal if_instr_debug : std_logic_vector(24 downto 0);
+    signal id_instr_debug : std_logic_vector(24 downto 0);
+    signal ex_instr_debug : std_logic_vector(24 downto 0);
+    signal wb_instr_debug : std_logic_vector(24 downto 0);
+
+    signal id_rs1_debug   : std_logic_vector(127 downto 0);
+    signal id_rs2_debug   : std_logic_vector(127 downto 0);
+    signal id_rs3_debug   : std_logic_vector(127 downto 0);
+    signal fwd_src1_debug : std_logic_vector(1 downto 0);
+    signal fwd_src2_debug : std_logic_vector(1 downto 0);
+    signal fwd_src3_debug : std_logic_vector(1 downto 0);
+
+    signal ex_rs1_debug   : std_logic_vector(127 downto 0);
+    signal ex_rs2_debug   : std_logic_vector(127 downto 0);
+    signal ex_rs3_debug   : std_logic_vector(127 downto 0);
+    signal ex_res_debug   : std_logic_vector(127 downto 0);
+    signal ex_wren_debug  : std_logic;
+    signal ex_rd_debug    : std_logic_vector(4 downto 0);
+
+    signal wb_res_debug   : std_logic_vector(127 downto 0);
+    signal wb_wren_debug  : std_logic;
+    signal wb_rd_debug    : std_logic_vector(4 downto 0);
+    signal rf_debug       : reg_file_array_t;
+
+    signal sim_done       : boolean := false;
+
+    function safe_nat(v : std_logic_vector) return integer is
+        variable tmp : std_logic_vector(v'range) := v;
+    begin
+        for i in tmp'range loop
+            if tmp(i) /= '0' and tmp(i) /= '1' then
+                tmp(i) := '0';
+            end if;
+        end loop;
+        return to_integer(unsigned(tmp));
+    end function;
+
+    function to_hex32(v : std_logic_vector(127 downto 0)) return string is
+        constant HEX_CHARS : string(1 to 16) := "0123456789ABCDEF";
+        variable res       : string(1 to 32);
+        variable nibble    : integer;
+        variable base_idx  : integer;
+    begin
+        for i in 0 to 31 loop
+            base_idx := 127 - (i * 4);
+            nibble   := safe_nat(v(base_idx downto base_idx - 3));
+            res(i + 1) := HEX_CHARS(nibble + 1);
+        end loop;
+        return res;
+    end function;
+begin
+    clk <= not clk after CLK_PERIOD / 2 when not sim_done else '0';
+
+    UUT: entity work.TopPipeline
+        port map (
+            clk            => clk,
+            reset_bar      => reset_bar,
+            reload_bar     => reload_bar,
+            prog_data      => prog_data,
+            pc_debug       => pc_debug,
+            if_instr_debug => if_instr_debug,
+            id_instr_debug => id_instr_debug,
+            ex_instr_debug => ex_instr_debug,
+            wb_instr_debug => wb_instr_debug,
+            id_rs1_debug   => id_rs1_debug,
+            id_rs2_debug   => id_rs2_debug,
+            id_rs3_debug   => id_rs3_debug,
+            fwd_src1_debug => fwd_src1_debug,
+            fwd_src2_debug => fwd_src2_debug,
+            fwd_src3_debug => fwd_src3_debug,
+            ex_rs1_debug   => ex_rs1_debug,
+            ex_rs2_debug   => ex_rs2_debug,
+            ex_rs3_debug   => ex_rs3_debug,
+            ex_res_debug   => ex_res_debug,
+            ex_wren_debug  => ex_wren_debug,
+            ex_rd_debug    => ex_rd_debug,
+            wb_res_debug   => wb_res_debug,
+            wb_wren_debug  => wb_wren_debug,
+            wb_rd_debug    => wb_rd_debug,
+            rf_debug       => rf_debug
+        );
+
+    process
+        file bin_file      : text;
+        file res_file      : text;
+        file exp_file      : text;
+        variable f_status    : file_open_status;
+        variable in_line     : line;
+        variable out_line    : line;
+        variable word25      : std_logic_vector(24 downto 0);
+        variable instr_count : integer := 0;
+        variable lo_idx      : integer;
+        variable hi_idx      : integer;
+        variable exp_hex     : std_logic_vector(127 downto 0);
+        variable exp_idx     : integer := 0;
+        variable mismatches  : integer := 0;
+        variable good_read   : boolean;
+    begin
+        -- 1. Load 64 x 25-bit instructions from program.bin
+        file_open(f_status, bin_file, "program.bin", read_mode);
+        assert f_status = open_ok
+            report "Could not open program.bin! Check simulation working folder."
+            severity failure;
+
+        while not endfile(bin_file) and instr_count < 64 loop
+            readline(bin_file, in_line);
+            if in_line'length >= 25 then
+                read(in_line, word25);
+                lo_idx := instr_count * 25;
+                hi_idx := lo_idx + 24;
+                prog_data(hi_idx downto lo_idx) <= word25;
+                instr_count := instr_count + 1;
+            end if;
+        end loop;
+        file_close(bin_file);
+
+        file_open(f_status, res_file, "results.txt", write_mode);
+        assert f_status = open_ok
+            report "Could not open results.txt for writing."
+            severity failure;
+
+        -- 2. Reset and pulse reload_bar low to load instruction_file
+        reset_bar  <= '0';
+        reload_bar <= '1';
+        wait for CLK_PERIOD;
+        reset_bar  <= '1';
+        reload_bar <= '0';
+        wait for CLK_PERIOD;
+        reload_bar <= '1';
+
+        -- 3. Run simulation cycles
+        for cyc in 1 to NUM_CYCLES loop
+            wait for CLK_PERIOD;
+
+            write(out_line, string'("Cycle "));
+            write(out_line, cyc);
+            write(out_line, string'(" | PC="));
+            write(out_line, safe_nat(pc_debug));
+            write(out_line, string'(" | IF="));
+            write(out_line, if_instr_debug);
+            write(out_line, string'(" | ID="));
+            write(out_line, id_instr_debug);
+            write(out_line, string'(" | EX="));
+            write(out_line, ex_instr_debug);
+            write(out_line, string'(" | WB="));
+            write(out_line, wb_instr_debug);
+            write(out_line, string'(" | FWD=("));
+            write(out_line, fwd_src1_debug);
+            write(out_line, string'(","));
+            write(out_line, fwd_src2_debug);
+            write(out_line, string'(","));
+            write(out_line, fwd_src3_debug);
+            write(out_line, string'(") | EX_WR="));
+            write(out_line, ex_wren_debug);
+            write(out_line, string'(" EX_RD=r"));
+            write(out_line, safe_nat(ex_rd_debug));
+            write(out_line, string'(" EX_RES=0x"));
+            write(out_line, to_hex32(ex_res_debug));
+            write(out_line, string'(" | WB_WR="));
+            write(out_line, wb_wren_debug);
+            write(out_line, string'(" WB_RD=r"));
+            write(out_line, safe_nat(wb_rd_debug));
+            write(out_line, string'(" WB_RES=0x"));
+            write(out_line, to_hex32(wb_res_debug));
+            writeline(res_file, out_line);
+        end loop;
+
+        -- 4. Dump actual Register File contents to results.txt
+        write(out_line, string'(""));
+        writeline(res_file, out_line);
+        write(out_line, string'("=== Final Register File Snapshot (r0..r31) ==="));
+        writeline(res_file, out_line);
+        for r_idx in 0 to 31 loop
+            write(out_line, string'("r"));
+            write(out_line, r_idx);
+            write(out_line, string'(": 0x"));
+            write(out_line, to_hex32(rf_debug(r_idx)));
+            writeline(res_file, out_line);
+        end loop;
+        file_close(res_file);
+
+        -- 5. Upon completion, compare actual register file against expected_regs.txt
+        file_open(f_status, exp_file, "expected_regs.txt", read_mode);
+        assert f_status = open_ok
+            report "Could not open expected_regs.txt! Place it in simulation working folder."
+            severity failure;
+
+        exp_idx    := 0;
+        mismatches := 0;
+
+        while not endfile(exp_file) and exp_idx < 32 loop
+            readline(exp_file, in_line);
+            if in_line'length > 0 and in_line(1) /= '#' then
+                hread(in_line, exp_hex, good_read);
+                assert good_read
+                    report "Invalid 128-bit hex value in expected_regs.txt for r" & integer'image(exp_idx)
+                    severity failure;
+
+                if rf_debug(exp_idx) /= exp_hex then
+                    mismatches := mismatches + 1;
+                    report "MISMATCH on r" & integer'image(exp_idx) &
+                           " | actual=0x" & to_hex32(rf_debug(exp_idx)) &
+                           " | expected=0x" & to_hex32(exp_hex)
+                        severity error;
+                end if;
+                exp_idx := exp_idx + 1;
+            end if;
+        end loop;
+        file_close(exp_file);
+
+        assert exp_idx = 32
+            report "expected_regs.txt contained " & integer'image(exp_idx) & " entries (expected 32)."
+            severity warning;
+
+        if mismatches = 0 then
+            report "PASS: All 32 register file entries match expected_regs.txt!" severity note;
+        else
+            report "FAIL: " & integer'image(mismatches) & " register mismatch(es) found." severity error;
+        end if;
+
+        sim_done <= true;
+        wait;
+    end process;
+end sim;

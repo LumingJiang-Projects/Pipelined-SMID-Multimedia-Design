@@ -1,0 +1,47 @@
+library ieee;
+use ieee.std_logic_1164.all;
+
+entity tb_forwarding_unit is
+end tb_forwarding_unit;
+
+architecture sim of tb_forwarding_unit is
+    signal id_rs1_addr, id_rs2_addr, id_rs3_addr, ex_rd, wb_rd : std_logic_vector(4 downto 0) := (others => '0');
+    signal id_rs1_used, id_rs2_used, id_rs3_used, ex_wr_en, wb_wr_en : std_logic := '0';
+    signal rf_rs1_data, rf_rs2_data, rf_rs3_data, ex_result, wb_result : std_logic_vector(127 downto 0) := (others => '0');
+    signal fwd_rs1, fwd_rs2, fwd_rs3 : std_logic_vector(127 downto 0);
+    signal fwd_src1, fwd_src2, fwd_src3 : std_logic_vector(1 downto 0);
+begin
+    DUT: entity work.forwarding_unit
+        port map (
+            id_rs1_addr => id_rs1_addr, id_rs2_addr => id_rs2_addr, id_rs3_addr => id_rs3_addr,
+            id_rs1_used => id_rs1_used, id_rs2_used => id_rs2_used, id_rs3_used => id_rs3_used,
+            rf_rs1_data => rf_rs1_data, rf_rs2_data => rf_rs2_data, rf_rs3_data => rf_rs3_data,
+            ex_result => ex_result, ex_wr_en => ex_wr_en, ex_rd => ex_rd,
+            wb_result => wb_result, wb_wr_en => wb_wr_en, wb_rd => wb_rd,
+            fwd_rs1 => fwd_rs1, fwd_rs2 => fwd_rs2, fwd_rs3 => fwd_rs3,
+            fwd_src1 => fwd_src1, fwd_src2 => fwd_src2, fwd_src3 => fwd_src3
+        );
+
+    process
+    begin
+        rf_rs1_data <= x"00000000000000000000000000000001";
+        ex_result   <= x"000000000000000000000000000000EE";
+        wb_result   <= x"000000000000000000000000000000BB";
+
+        -- Double hazard on r0: EX must win over WB
+        id_rs1_addr <= "00000";
+        id_rs1_used <= '1';
+        ex_wr_en    <= '1'; ex_rd <= "00000";
+        wb_wr_en    <= '1'; wb_rd <= "00000";
+        wait for 10 ns;
+        assert fwd_rs1 = ex_result and fwd_src1 = "01" report "EX priority on r0 failed" severity error;
+
+        -- Only WB valid
+        ex_wr_en <= '0';
+        wait for 10 ns;
+        assert fwd_rs1 = wb_result and fwd_src1 = "10" report "WB forward failed" severity error;
+
+        report "tb_forwarding_unit PASSED" severity note;
+        wait;
+    end process;
+end sim;

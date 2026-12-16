@@ -1,0 +1,264 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.simd_types_pkg.all;
+
+entity TopPipeline is
+    port (
+        clk            : in  std_logic;
+        reset_bar      : in  std_logic;
+        reload_bar     : in  std_logic;
+        prog_data      : in  std_logic_vector(1599 downto 0);
+
+        -- Debug / Results-file ports
+        pc_debug       : out std_logic_vector(5 downto 0);
+        if_instr_debug : out std_logic_vector(24 downto 0);
+        id_instr_debug : out std_logic_vector(24 downto 0);
+        ex_instr_debug : out std_logic_vector(24 downto 0);
+        wb_instr_debug : out std_logic_vector(24 downto 0);
+
+        id_rs1_debug   : out std_logic_vector(127 downto 0);
+        id_rs2_debug   : out std_logic_vector(127 downto 0);
+        id_rs3_debug   : out std_logic_vector(127 downto 0);
+        fwd_src1_debug : out std_logic_vector(1 downto 0);
+        fwd_src2_debug : out std_logic_vector(1 downto 0);
+        fwd_src3_debug : out std_logic_vector(1 downto 0);
+
+        ex_rs1_debug   : out std_logic_vector(127 downto 0);
+        ex_rs2_debug   : out std_logic_vector(127 downto 0);
+        ex_rs3_debug   : out std_logic_vector(127 downto 0);
+        ex_res_debug   : out std_logic_vector(127 downto 0);
+        ex_wren_debug  : out std_logic;
+        ex_rd_debug    : out std_logic_vector(4 downto 0);
+
+        wb_res_debug   : out std_logic_vector(127 downto 0);
+        wb_wren_debug  : out std_logic;
+        wb_rd_debug    : out std_logic_vector(4 downto 0);
+        rf_debug       : out reg_file_array_t
+    );
+end TopPipeline;
+
+architecture structural of TopPipeline is
+    signal pc_enable     : std_logic := '1';
+    signal pc_out        : std_logic_vector(5 downto 0);
+    signal if_instr      : std_logic_vector(24 downto 0);
+    signal id_instr      : std_logic_vector(24 downto 0);
+    signal ex_instr      : std_logic_vector(24 downto 0);
+    signal wb_instr      : std_logic_vector(24 downto 0);
+
+    signal rs1_data      : std_logic_vector(127 downto 0);
+    signal rs2_data      : std_logic_vector(127 downto 0);
+    signal rs3_data      : std_logic_vector(127 downto 0);
+
+    signal fwd_rs1       : std_logic_vector(127 downto 0);
+    signal fwd_rs2       : std_logic_vector(127 downto 0);
+    signal fwd_rs3       : std_logic_vector(127 downto 0);
+    signal fwd_src1      : std_logic_vector(1 downto 0);
+    signal fwd_src2      : std_logic_vector(1 downto 0);
+    signal fwd_src3      : std_logic_vector(1 downto 0);
+
+    signal ex_rs1        : std_logic_vector(127 downto 0);
+    signal ex_rs2        : std_logic_vector(127 downto 0);
+    signal ex_rs3        : std_logic_vector(127 downto 0);
+
+    signal dec_rs1       : std_logic_vector(4 downto 0);
+    signal dec_rs2       : std_logic_vector(4 downto 0);
+    signal dec_rs3       : std_logic_vector(4 downto 0);
+    signal dec_rd        : std_logic_vector(4 downto 0);
+    signal dec_r1_u      : std_logic;
+    signal dec_r2_u      : std_logic;
+    signal dec_r3_u      : std_logic;
+    signal dec_imm16     : std_logic_vector(15 downto 0);
+    signal dec_imm5      : std_logic_vector(4 downto 0);
+    signal dec_is_li     : std_logic;
+    signal dec_is_r3     : std_logic;
+    signal dec_is_r4     : std_logic;
+    signal dec_op_r3     : std_logic_vector(7 downto 0);
+    signal dec_op_r4     : std_logic_vector(2 downto 0);
+
+    signal ex_result     : std_logic_vector(127 downto 0);
+    signal ex_wr_en      : std_logic;
+    signal ex_rd         : std_logic_vector(4 downto 0);
+
+    signal wb_result     : std_logic_vector(127 downto 0);
+    signal wb_wr_en      : std_logic;
+    signal wb_rd         : std_logic_vector(4 downto 0);
+
+    signal rf_write_en   : std_logic;
+    signal rf_write_addr : std_logic_vector(4 downto 0);
+    signal rf_write_data : std_logic_vector(127 downto 0);
+    signal wb_active     : std_logic;
+    signal wb_rd_stage   : std_logic_vector(4 downto 0);
+    signal wb_data_stage : std_logic_vector(127 downto 0);
+begin
+    pc_enable <= '1' when reload_bar = '1' else '0';
+
+    U_PC: entity work.program_counter
+        port map (
+            clk       => clk,
+            reset_bar => reset_bar,
+            enable    => pc_enable,
+            pc_count  => pc_out
+        );
+
+    U_IMEM: entity work.instruction_file
+        generic map (
+            COUNTER_LENGTH     => 6,
+            INSTRUCTION_LENGTH => 25,
+            FILE_SIZE          => 64 * 25
+        )
+        port map (
+            pc_count   => pc_out,
+            in_file    => prog_data,
+            reload_bar => reload_bar,
+            instruc    => if_instr
+        );
+
+    U_IFID: entity work.IF_ID
+        port map (
+            clk       => clk,
+            reset_bar => reset_bar,
+            enable    => pc_enable,
+            if_instr  => if_instr,
+            id_instr  => id_instr
+        );
+
+    U_DECODER: entity work.InstructionDecoder
+        port map (
+            instr    => id_instr,
+            rs1_addr => dec_rs1,
+            rs2_addr => dec_rs2,
+            rs3_addr => dec_rs3,
+            rd_addr  => dec_rd,
+            rs1_used => dec_r1_u,
+            rs2_used => dec_r2_u,
+            rs3_used => dec_r3_u,
+            imm16    => dec_imm16,
+            imm5     => dec_imm5,
+            is_li    => dec_is_li,
+            is_r3    => dec_is_r3,
+            is_r4    => dec_is_r4,
+            op_r3    => dec_op_r3,
+            op_r4    => dec_op_r4
+        );
+
+    U_RF: entity work.register_file
+        port map (
+            clk          => clk,
+            reset_bar    => reset_bar,
+            read_addr1   => dec_rs1,
+            read_addr2   => dec_rs2,
+            read_addr3   => dec_rs3,
+            read_data1   => rs1_data,
+            read_data2   => rs2_data,
+            read_data3   => rs3_data,
+            write_enable => rf_write_en,
+            write_addr   => rf_write_addr,
+            write_data   => rf_write_data,
+            rf_out       => rf_debug
+        );
+
+    U_FWD: entity work.forwarding_unit
+        port map (
+            id_rs1_addr => dec_rs1,
+            id_rs2_addr => dec_rs2,
+            id_rs3_addr => dec_rs3,
+            id_rs1_used => dec_r1_u,
+            id_rs2_used => dec_r2_u,
+            id_rs3_used => dec_r3_u,
+            rf_rs1_data => rs1_data,
+            rf_rs2_data => rs2_data,
+            rf_rs3_data => rs3_data,
+            ex_result   => ex_result,
+            ex_wr_en    => ex_wr_en,
+            ex_rd       => ex_rd,
+            wb_result   => wb_data_stage,
+            wb_wr_en    => wb_active,
+            wb_rd       => wb_rd_stage,
+            fwd_rs1     => fwd_rs1,
+            fwd_rs2     => fwd_rs2,
+            fwd_rs3     => fwd_rs3,
+            fwd_src1    => fwd_src1,
+            fwd_src2    => fwd_src2,
+            fwd_src3    => fwd_src3
+        );
+
+    U_IDEX: entity work.ID_EX
+        port map (
+            clk       => clk,
+            reset_bar => reset_bar,
+            enable    => pc_enable,
+            id_instr  => id_instr,
+            id_rs1    => fwd_rs1,
+            id_rs2    => fwd_rs2,
+            id_rs3    => fwd_rs3,
+            ex_instr  => ex_instr,
+            ex_rs1    => ex_rs1,
+            ex_rs2    => ex_rs2,
+            ex_rs3    => ex_rs3
+        );
+
+    U_EXE: entity work.multimedia
+        port map (
+            rs1         => ex_rs1,
+            rs2         => ex_rs2,
+            rs3         => ex_rs3,
+            instruction => ex_instr,
+            data_out    => ex_result,
+            wr_enable   => ex_wr_en,
+            rd          => ex_rd
+        );
+
+    U_EXWB: entity work.EX_WB
+        port map (
+            clk       => clk,
+            reset_bar => reset_bar,
+            enable    => pc_enable,
+            ex_instr  => ex_instr,
+            ex_result => ex_result,
+            ex_wr_en  => ex_wr_en,
+            ex_rd     => ex_rd,
+            wb_instr  => wb_instr,
+            wb_result => wb_result,
+            wb_wr_en  => wb_wr_en,
+            wb_rd     => wb_rd
+        );
+
+    U_WB: entity work.WB_Stage
+        port map (
+            wb_instr      => wb_instr,
+            wb_result     => wb_result,
+            wb_wr_en      => wb_wr_en,
+            wb_rd         => wb_rd,
+            rf_write_en   => rf_write_en,
+            rf_write_addr => rf_write_addr,
+            rf_write_data => rf_write_data,
+            wb_active_out => wb_active,
+            wb_rd_out     => wb_rd_stage,
+            wb_data_out   => wb_data_stage
+        );
+
+    pc_debug       <= pc_out;
+    if_instr_debug <= if_instr;
+    id_instr_debug <= id_instr;
+    ex_instr_debug <= ex_instr;
+    wb_instr_debug <= wb_instr;
+
+    id_rs1_debug   <= fwd_rs1;
+    id_rs2_debug   <= fwd_rs2;
+    id_rs3_debug   <= fwd_rs3;
+    fwd_src1_debug <= fwd_src1;
+    fwd_src2_debug <= fwd_src2;
+    fwd_src3_debug <= fwd_src3;
+
+    ex_rs1_debug   <= ex_rs1;
+    ex_rs2_debug   <= ex_rs2;
+    ex_rs3_debug   <= ex_rs3;
+    ex_res_debug   <= ex_result;
+    ex_wren_debug  <= ex_wr_en;
+    ex_rd_debug    <= ex_rd;
+
+    wb_res_debug   <= wb_data_stage;
+    wb_wren_debug  <= wb_active;
+    wb_rd_debug    <= wb_rd_stage;
+end structural;

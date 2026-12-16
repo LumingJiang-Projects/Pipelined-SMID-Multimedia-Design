@@ -1,0 +1,49 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+
+entity program_counter is
+   port (
+       clk       : in  std_logic;
+       reset_bar : in  std_logic;
+       enable    : in  std_logic;
+       pc_count  : out std_logic_vector(5 downto 0)
+   );
+end program_counter;
+
+
+architecture behavioral of program_counter is
+   signal pc : unsigned(5 downto 0) := (others => '0');
+begin
+
+
+   process(clk)
+   begin
+       if rising_edge(clk) then
+           -- Active-low reset: return to instruction 0.
+           if reset_bar = '0' then
+               pc <= (others => '0');
+
+
+           elsif enable = '1' then
+               -- Increment until the last valid instruction address.
+               -- The instruction memory has 64 entries: addresses 0..63.
+               if pc < 63 then
+                   pc <= pc + 1;
+               end if;
+           end if;
+       end if;
+   end process;
+
+
+   pc_count <= std_logic_vector(pc);
+
+
+end behavioral;
+
+
+-- The counter starts at address 0 after reset.
+-- On each rising clock edge when enabled, it increments by 1.
+-- If disabled, it holds its current value.
+-- It stops at address 63 and does not wrap around.

@@ -1,0 +1,62 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+
+entity instruction_file is
+   generic (
+       COUNTER_LENGTH    : integer := 6;
+       INSTRUCTION_LENGTH : integer := 25;
+       FILE_SIZE         : integer := 64 * 25
+   );
+
+
+   port (
+       pc_count   : in  std_logic_vector(COUNTER_LENGTH - 1 downto 0);
+       in_file    : in  std_logic_vector(FILE_SIZE - 1 downto 0);
+       reload_bar : in  std_logic;
+       instruc    : out std_logic_vector(INSTRUCTION_LENGTH - 1 downto 0)
+   );
+end instruction_file;
+
+
+architecture behavior of instruction_file is
+   type instruction_memory_t is array (0 to 63) of std_logic_vector(24 downto 0);
+   signal instruction_memory : instruction_memory_t := (others => (others => '0'));
+begin
+
+
+   -- Load the instruction memory from a flat bit vector when reload_bar is asserted low.
+   process(reload_bar, in_file)
+       variable address : integer;
+   begin
+       if reload_bar = '0' then
+           for i in 0 to 63 loop
+               address := i * INSTRUCTION_LENGTH;
+               instruction_memory(i) <= in_file(address + INSTRUCTION_LENGTH - 1 downto address);
+           end loop;
+       end if;
+   end process;
+
+
+   -- Select the instruction corresponding to the current PC value.
+   process(pc_count, instruction_memory)
+       variable address : integer;
+   begin
+       address := to_integer(unsigned(pc_count));
+
+
+       if address >= 0 and address < 64 then
+           instruc <= instruction_memory(address);
+       else
+           instruc <= (others => '0');
+       end if;
+   end process;
+
+
+end behavior;
+
+
+-- This instruction buffer models a 64-entry memory where each entry is a 25-bit instruction.
+-- The testbench can load a flat 1600-bit vector into the memory using reload_bar = '0'.
+-- On each cycle, the current PC selects the next instruction to fetch.

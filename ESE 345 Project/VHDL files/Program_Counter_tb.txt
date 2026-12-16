@@ -1,0 +1,43 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+entity tb_program_counter is
+end tb_program_counter;
+
+architecture sim of tb_program_counter is
+    signal clk       : std_logic := '0';
+    signal reset_bar : std_logic := '0';
+    signal enable    : std_logic := '0';
+    signal pc_count  : std_logic_vector(5 downto 0);
+    signal done      : boolean := false;
+begin
+    DUT: entity work.program_counter
+        port map (clk => clk, reset_bar => reset_bar, enable => enable, pc_count => pc_count);
+
+    clk <= not clk after 5 ns when not done else '0';
+
+    process
+    begin
+        reset_bar <= '0';
+        wait for 12 ns;
+        assert pc_count = "000000" report "PC reset failed" severity error;
+
+        reset_bar <= '1';
+        enable    <= '1';
+        wait for 30 ns; -- 3 clocks -> PC = 3
+        assert to_integer(unsigned(pc_count)) = 3 report "PC increment failed" severity error;
+
+        enable <= '0';
+        wait for 20 ns; -- Hold at 3
+        assert to_integer(unsigned(pc_count)) = 3 report "PC hold failed" severity error;
+
+        enable <= '1';
+        wait for 650 ns; -- Saturate at 63
+        assert to_integer(unsigned(pc_count)) = 63 report "PC saturation at 63 failed" severity error;
+
+        report "tb_program_counter PASSED" severity note;
+        done <= true;
+        wait;
+    end process;
+end sim;

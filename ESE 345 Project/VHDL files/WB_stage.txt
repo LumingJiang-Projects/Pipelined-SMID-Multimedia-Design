@@ -1,0 +1,44 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+entity WB_Stage is
+    port (
+        wb_instr      : in  std_logic_vector(24 downto 0);
+        wb_result     : in  std_logic_vector(127 downto 0);
+        wb_wr_en      : in  std_logic;
+        wb_rd         : in  std_logic_vector(4 downto 0);
+
+        -- Outputs sent to Register File write port
+        rf_write_en   : out std_logic;
+        rf_write_addr : out std_logic_vector(4 downto 0);
+        rf_write_data : out std_logic_vector(127 downto 0);
+
+        -- Pass-through / status outputs
+        wb_active_out : out std_logic;
+        wb_rd_out     : out std_logic_vector(4 downto 0);
+        wb_data_out   : out std_logic_vector(127 downto 0)
+    );
+end WB_Stage;
+
+architecture behavioral of WB_Stage is
+begin
+    process (wb_instr, wb_result, wb_wr_en, wb_rd)
+    begin
+        -- Default: do not write to Register File
+        rf_write_en   <= '0';
+        rf_write_addr <= wb_rd;
+        rf_write_data <= wb_result;
+        wb_active_out <= '0';
+        wb_rd_out     <= wb_rd;
+        wb_data_out   <= wb_result;
+
+        -- NOP guard (R3 format with opcode bits [22:15] = "00000000") never writes
+        if not (wb_instr(24 downto 23) = "11" and wb_instr(22 downto 15) = "00000000") then
+            if wb_wr_en = '1' then
+                rf_write_en   <= '1';
+                wb_active_out <= '1';
+            end if;
+        end if;
+    end process;
+end behavioral;

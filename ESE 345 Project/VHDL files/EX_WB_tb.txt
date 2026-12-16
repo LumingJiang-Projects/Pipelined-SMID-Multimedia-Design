@@ -1,0 +1,41 @@
+-- tb_EX_WB.vhd
+library ieee;
+use ieee.std_logic_1164.all;
+
+entity tb_EX_WB is
+end tb_EX_WB;
+
+architecture sim of tb_EX_WB is
+    signal clk, reset_bar, enable, ex_wr_en, wb_wr_en : std_logic := '0';
+    signal ex_instr, wb_instr : std_logic_vector(24 downto 0) := (others => '0');
+    signal ex_result, wb_result : std_logic_vector(127 downto 0) := (others => '0');
+    signal ex_rd, wb_rd : std_logic_vector(4 downto 0) := (others => '0');
+    signal done : boolean := false;
+begin
+    DUT: entity work.EX_WB
+        port map (
+            clk => clk, reset_bar => reset_bar, enable => enable,
+            ex_instr => ex_instr, ex_result => ex_result, ex_wr_en => ex_wr_en, ex_rd => ex_rd,
+            wb_instr => wb_instr, wb_result => wb_result, wb_wr_en => wb_wr_en, wb_rd => wb_rd
+        );
+
+    clk <= not clk after 5 ns when not done else '0';
+
+    process
+    begin
+        reset_bar <= '0';
+        wait for 12 ns;
+        reset_bar <= '1';
+        enable    <= '1';
+        ex_result <= x"DEADBEEFCAFEBABE123456789ABCDEF0";
+        ex_wr_en  <= '1';
+        ex_rd     <= "10101";
+        wait for 10 ns;
+        assert wb_result = x"DEADBEEFCAFEBABE123456789ABCDEF0" and wb_wr_en = '1' and wb_rd = "10101"
+            report "EX_WB latch failed" severity error;
+
+        report "tb_EX_WB PASSED" severity note;
+        done <= true;
+        wait;
+    end process;
+end sim;

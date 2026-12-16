@@ -1,0 +1,102 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+
+entity forwarding_unit is
+   port (
+       -- Register addresses from the ID stage
+       id_rs1_addr : in  std_logic_vector(4 downto 0);
+       id_rs2_addr : in  std_logic_vector(4 downto 0);
+       id_rs3_addr : in  std_logic_vector(4 downto 0); 
+	   id_rs1_used : in  std_logic;
+       id_rs2_used : in  std_logic;
+       id_rs3_used : in  std_logic;
+
+
+       -- Values currently provided by the register file
+       rf_rs1_data : in  std_logic_vector(127 downto 0);
+       rf_rs2_data : in  std_logic_vector(127 downto 0);
+       rf_rs3_data : in  std_logic_vector(127 downto 0);
+
+
+       -- EX stage result being produced this cycle
+       ex_result   : in  std_logic_vector(127 downto 0);
+       ex_wr_en    : in  std_logic;
+       ex_rd       : in  std_logic_vector(4 downto 0);
+
+
+       -- WB stage result already available for writeback
+       wb_result   : in  std_logic_vector(127 downto 0);
+       wb_wr_en    : in  std_logic;
+       wb_rd       : in  std_logic_vector(4 downto 0);
+
+
+       -- Forwarded values sent into the EX stage
+       fwd_rs1     : out std_logic_vector(127 downto 0);
+       fwd_rs2     : out std_logic_vector(127 downto 0);
+       fwd_rs3     : out std_logic_vector(127 downto 0);
+	   fwd_src1    : out std_logic_vector(1 downto 0); -- "00"=RF, "01"=EX, "10"=WB
+       fwd_src2    : out std_logic_vector(1 downto 0);
+       fwd_src3    : out std_logic_vector(1 downto 0)
+   );
+end forwarding_unit;
+
+
+architecture behavioral of forwarding_unit is
+begin
+    process (id_rs1_addr, id_rs2_addr, id_rs3_addr,
+             id_rs1_used, id_rs2_used, id_rs3_used,
+             rf_rs1_data, rf_rs2_data, rf_rs3_data,
+             ex_result, ex_wr_en, ex_rd,
+             wb_result, wb_wr_en, wb_rd)
+    begin
+        -- Default: use Register File values
+        fwd_rs1  <= rf_rs1_data;
+        fwd_rs2  <= rf_rs2_data;
+        fwd_rs3  <= rf_rs3_data;
+        fwd_src1 <= "00";
+        fwd_src2 <= "00";
+        fwd_src3 <= "00";
+
+        -- Forward rs1 (EX priority over WB)
+        if id_rs1_used = '1' then
+            if ex_wr_en = '1' and ex_rd = id_rs1_addr then
+                fwd_rs1  <= ex_result;
+                fwd_src1 <= "01";
+            elsif wb_wr_en = '1' and wb_rd = id_rs1_addr then
+                fwd_rs1  <= wb_result;
+                fwd_src1 <= "10";
+            end if;
+        end if;
+
+        -- Forward rs2 (EX priority over WB)
+        if id_rs2_used = '1' then
+            if ex_wr_en = '1' and ex_rd = id_rs2_addr then
+                fwd_rs2  <= ex_result;
+                fwd_src2 <= "01";
+            elsif wb_wr_en = '1' and wb_rd = id_rs2_addr then
+                fwd_rs2  <= wb_result;
+                fwd_src2 <= "10";
+            end if;
+        end if;
+
+        -- Forward rs3 (EX priority over WB)
+        if id_rs3_used = '1' then
+            if ex_wr_en = '1' and ex_rd = id_rs3_addr then
+                fwd_rs3  <= ex_result;
+                fwd_src3 <= "01";
+            elsif wb_wr_en = '1' and wb_rd = id_rs3_addr then
+                fwd_rs3  <= wb_result;
+                fwd_src3 <= "10";
+            end if;
+        end if;
+    end process;
+end behavioral;
+
+
+-- This forwarding unit selects the newest valid register value before EXE executes.
+-- It checks EX and WB stages first so dependent instructions can use the most recent data
+-- without stalling the pipeline.
+
+

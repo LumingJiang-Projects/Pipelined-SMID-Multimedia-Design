@@ -1,0 +1,37 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+entity tb_instruction_file is
+end tb_instruction_file;
+
+architecture sim of tb_instruction_file is
+    signal pc_count   : std_logic_vector(5 downto 0) := (others => '0');
+    signal in_file    : std_logic_vector(1599 downto 0) := (others => '0');
+    signal reload_bar : std_logic := '1';
+    signal instruc    : std_logic_vector(24 downto 0);
+begin
+    DUT: entity work.instruction_file
+        port map (pc_count => pc_count, in_file => in_file, reload_bar => reload_bar, instruc => instruc);
+
+    process
+    begin
+        in_file(24 downto 0)     <= "0001000000000000010100001"; -- entry 0
+        in_file(1599 downto 1575)<= "1100000010000010001000011"; -- entry 63
+        reload_bar <= '0';
+        wait for 10 ns;
+        reload_bar <= '1';
+        wait for 10 ns;
+
+        pc_count <= "000000";
+        wait for 10 ns;
+        assert instruc = "0001000000000000010100001" report "IMEM entry 0 mismatch" severity error;
+
+        pc_count <= "111111";
+        wait for 10 ns;
+        assert instruc = "1100000010000010001000011" report "IMEM entry 63 mismatch" severity error;
+
+        report "tb_instruction_file PASSED" severity note;
+        wait;
+    end process;
+end sim;

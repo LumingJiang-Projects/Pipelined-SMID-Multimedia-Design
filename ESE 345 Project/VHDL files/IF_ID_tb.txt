@@ -1,0 +1,41 @@
+library ieee;
+use ieee.std_logic_1164.all;
+
+entity tb_IF_ID is
+end tb_IF_ID;
+
+architecture sim of tb_IF_ID is
+    signal clk       : std_logic := '0';
+    signal reset_bar : std_logic := '0';
+    signal enable    : std_logic := '0';
+    signal if_instr  : std_logic_vector(24 downto 0) := (others => '0');
+    signal id_instr  : std_logic_vector(24 downto 0);
+    signal done      : boolean := false;
+begin
+    DUT: entity work.IF_ID
+        port map (clk => clk, reset_bar => reset_bar, enable => enable, if_instr => if_instr, id_instr => id_instr);
+
+    clk <= not clk after 5 ns when not done else '0';
+
+    process
+    begin
+        reset_bar <= '0';
+        if_instr  <= "1100000010000010001000011";
+        wait for 12 ns;
+        assert id_instr = (24 downto 0 => '0') report "IF_ID reset failed" severity error;
+
+        reset_bar <= '1';
+        enable    <= '1';
+        wait for 10 ns;
+        assert id_instr = "1100000010000010001000011" report "IF_ID latch failed" severity error;
+
+        enable   <= '0';
+        if_instr <= (others => '1');
+        wait for 10 ns;
+        assert id_instr = "1100000010000010001000011" report "IF_ID hold failed" severity error;
+
+        report "tb_IF_ID PASSED" severity note;
+        done <= true;
+        wait;
+    end process;
+end sim;

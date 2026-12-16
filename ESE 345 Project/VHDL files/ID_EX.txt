@@ -1,0 +1,66 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+
+entity ID_EX is
+   port (
+       clk       : in  std_logic;
+       reset_bar : in  std_logic;
+       enable    : in  std_logic;
+
+
+       -- Inputs from the ID stage.
+       id_instr  : in  std_logic_vector(24 downto 0);
+       id_rs1    : in  std_logic_vector(127 downto 0);
+       id_rs2    : in  std_logic_vector(127 downto 0);
+       id_rs3    : in  std_logic_vector(127 downto 0);
+
+
+       -- Outputs sent to the EXE stage.
+       ex_instr  : out std_logic_vector(24 downto 0);
+       ex_rs1    : out std_logic_vector(127 downto 0);
+       ex_rs2    : out std_logic_vector(127 downto 0);
+       ex_rs3    : out std_logic_vector(127 downto 0)
+   );
+end ID_EX;
+
+
+architecture behavioral of ID_EX is
+   signal instr_reg : std_logic_vector(24 downto 0) := (others => '0');
+   signal rs1_reg   : std_logic_vector(127 downto 0) := (others => '0');
+   signal rs2_reg   : std_logic_vector(127 downto 0) := (others => '0');
+   signal rs3_reg   : std_logic_vector(127 downto 0) := (others => '0');
+begin
+
+
+   process(clk)
+   begin
+       if rising_edge(clk) then
+           if reset_bar = '0' then
+               instr_reg <= (others => '0');
+               rs1_reg   <= (others => '0');
+               rs2_reg   <= (others => '0');
+               rs3_reg   <= (others => '0');
+           elsif enable = '1' then
+               instr_reg <= id_instr;
+               rs1_reg   <= id_rs1;
+               rs2_reg   <= id_rs2;
+               rs3_reg   <= id_rs3;
+           end if;
+       end if;
+   end process;
+
+
+   ex_instr <= instr_reg;
+   ex_rs1   <= rs1_reg;
+   ex_rs2   <= rs2_reg;
+   ex_rs3   <= rs3_reg;
+
+
+end behavioral;
+
+
+-- This is the pipeline register between the ID stage and the EXE stage.
+-- It holds the instruction and source operands so the EXE stage can operate on
+-- a stable set of values during the next clock cycle.

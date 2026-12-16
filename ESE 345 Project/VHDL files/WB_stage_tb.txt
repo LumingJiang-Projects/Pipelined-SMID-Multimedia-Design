@@ -1,0 +1,65 @@
+library ieee;
+use ieee.std_logic_1164.all;
+
+entity tb_WB_Stage is
+end tb_WB_Stage;
+
+architecture sim of tb_WB_Stage is
+    signal wb_instr      : std_logic_vector(24 downto 0) := (others => '0');
+    signal wb_result     : std_logic_vector(127 downto 0) := (others => '0');
+    signal wb_wr_en      : std_logic := '0';
+    signal wb_rd         : std_logic_vector(4 downto 0) := (others => '0');
+
+    signal rf_write_en   : std_logic;
+    signal rf_write_addr : std_logic_vector(4 downto 0);
+    signal rf_write_data : std_logic_vector(127 downto 0);
+    signal wb_active_out : std_logic;
+    signal wb_rd_out     : std_logic_vector(4 downto 0);
+    signal wb_data_out   : std_logic_vector(127 downto 0);
+begin
+    DUT: entity work.WB_Stage
+        port map (
+            wb_instr      => wb_instr,
+            wb_result     => wb_result,
+            wb_wr_en      => wb_wr_en,
+            wb_rd         => wb_rd,
+            rf_write_en   => rf_write_en,
+            rf_write_addr => rf_write_addr,
+            rf_write_data => rf_write_data,
+            wb_active_out => wb_active_out,
+            wb_rd_out     => wb_rd_out,
+            wb_data_out   => wb_data_out
+        );
+
+    process
+    begin
+        -- Case 1: Valid write-back to r0 
+        wb_instr  <= "1100000010000100010000000"; -- AU r0, r2, r4
+        wb_result <= x"0000000000000000000000000000000A";
+        wb_wr_en  <= '1';
+        wb_rd     <= "00000";
+        wait for 10 ns;
+        assert rf_write_en = '1' and rf_write_addr = "00000" and
+               rf_write_data = x"0000000000000000000000000000000A" and
+               wb_active_out = '1'
+            report "Case 1 (valid WB to r0) failed" severity error;
+
+        -- Case 2: Write-enable low -> no RF write
+        wb_wr_en <= '0';
+        wb_rd    <= "00101";
+        wait for 10 ns;
+        assert rf_write_en = '0' and wb_active_out = '0'
+            report "Case 2 (wb_wr_en='0') failed" severity error;
+
+        -- Case 3: NOP instruction even if wb_wr_en='1' -> suppressed
+        wb_instr <= "1100000000000000000000000"; -- NOP
+        wb_wr_en <= '1';
+        wb_rd    <= "00011";
+        wait for 10 ns;
+        assert rf_write_en = '0' and wb_active_out = '0'
+            report "Case 3 (NOP guard) failed" severity error;
+
+        report "tb_WB_Stage PASSED" severity note;
+        wait;
+    end process;
+end sim;

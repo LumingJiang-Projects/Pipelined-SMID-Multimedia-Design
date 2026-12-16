@@ -1,0 +1,49 @@
+library ieee;
+use ieee.std_logic_1164.all;
+
+entity tb_InstructionDecoder is
+end tb_InstructionDecoder;
+
+architecture sim of tb_InstructionDecoder is
+    signal instr    : std_logic_vector(24 downto 0) := (others => '0');
+    signal rs1_addr, rs2_addr, rs3_addr, rd_addr, imm5 : std_logic_vector(4 downto 0);
+    signal rs1_used, rs2_used, rs3_used, is_li, is_r3, is_r4 : std_logic;
+    signal imm16    : std_logic_vector(15 downto 0);
+    signal op_r3    : std_logic_vector(7 downto 0);
+    signal op_r4    : std_logic_vector(2 downto 0);
+begin
+    DUT: entity work.InstructionDecoder
+        port map (
+            instr => instr, rs1_addr => rs1_addr, rs2_addr => rs2_addr,
+            rs3_addr => rs3_addr, rd_addr => rd_addr, rs1_used => rs1_used,
+            rs2_used => rs2_used, rs3_used => rs3_used, imm16 => imm16,
+            imm5 => imm5, is_li => is_li, is_r3 => is_r3, is_r4 => is_r4,
+            op_r3 => op_r3, op_r4 => op_r4
+        );
+
+    process
+    begin
+        -- LI r4, idx=3, imm=0x1234
+        instr <= '0' & "011" & x"1234" & "00100";
+        wait for 10 ns;
+        assert is_li = '1' and rd_addr = "00100" and rs1_addr = "00100" and imm16 = x"1234"
+            report "Decoder LI failed" severity error;
+
+        -- R4 op="010", rs3=3, rs2=2, rs1=1, rd=5
+        instr <= "10" & "010" & "00011" & "00010" & "00001" & "00101";
+        wait for 10 ns;
+        assert is_r4 = '1' and op_r4 = "010" and rs3_addr = "00011" and rs2_addr = "00010"
+               and rs1_addr = "00001" and rd_addr = "00101"
+            report "Decoder R4 failed" severity error;
+
+        -- R3 AU (op=0x02), rs2=7, rs1=6, rd=8
+        instr <= "11" & x"02" & "00111" & "00110" & "01000";
+        wait for 10 ns;
+        assert is_r3 = '1' and op_r3 = x"02" and rs2_addr = "00111" and rs1_addr = "00110"
+               and rd_addr = "01000" and rs1_used = '1' and rs2_used = '1'
+            report "Decoder R3 failed" severity error;
+
+        report "tb_InstructionDecoder PASSED" severity note;
+        wait;
+    end process;
+end sim;

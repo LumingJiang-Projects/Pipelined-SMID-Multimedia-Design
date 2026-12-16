@@ -1,0 +1,41 @@
+-- tb_ID_EX.vhd
+library ieee;
+use ieee.std_logic_1164.all;
+
+entity tb_ID_EX is
+end tb_ID_EX;
+
+architecture sim of tb_ID_EX is
+    signal clk, reset_bar, enable : std_logic := '0';
+    signal id_instr, ex_instr : std_logic_vector(24 downto 0) := (others => '0');
+    signal id_rs1, id_rs2, id_rs3, ex_rs1, ex_rs2, ex_rs3 : std_logic_vector(127 downto 0) := (others => '0');
+    signal done : boolean := false;
+begin
+    DUT: entity work.ID_EX
+        port map (
+            clk => clk, reset_bar => reset_bar, enable => enable,
+            id_instr => id_instr, id_rs1 => id_rs1, id_rs2 => id_rs2, id_rs3 => id_rs3,
+            ex_instr => ex_instr, ex_rs1 => ex_rs1, ex_rs2 => ex_rs2, ex_rs3 => ex_rs3
+        );
+
+    clk <= not clk after 5 ns when not done else '0';
+
+    process
+    begin
+        reset_bar <= '0';
+        wait for 12 ns;
+        reset_bar <= '1';
+        enable    <= '1';
+        id_instr  <= "1100000010000010001000011";
+        id_rs1    <= x"00000000000000000000000000000001";
+        id_rs2    <= x"00000000000000000000000000000002";
+        id_rs3    <= x"00000000000000000000000000000003";
+        wait for 10 ns;
+        assert ex_rs1(3 downto 0) = x"1" and ex_rs2(3 downto 0) = x"2" and ex_rs3(3 downto 0) = x"3"
+            report "ID_EX latch failed" severity error;
+
+        report "tb_ID_EX PASSED" severity note;
+        done <= true;
+        wait;
+    end process;
+end sim;

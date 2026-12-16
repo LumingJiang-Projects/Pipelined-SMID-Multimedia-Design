@@ -1,0 +1,65 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+
+entity EX_WB is
+   port (
+       clk       : in  std_logic;
+       reset_bar : in  std_logic;
+       enable    : in  std_logic;
+
+
+       -- Inputs from EXE stage.
+       ex_instr  : in  std_logic_vector(24 downto 0);
+       ex_result : in  std_logic_vector(127 downto 0);
+       ex_wr_en  : in  std_logic;
+       ex_rd     : in  std_logic_vector(4 downto 0);
+
+
+       -- Outputs sent to WB stage.
+       wb_instr  : out std_logic_vector(24 downto 0);
+       wb_result : out std_logic_vector(127 downto 0);
+       wb_wr_en  : out std_logic;
+       wb_rd     : out std_logic_vector(4 downto 0)
+   );
+end EX_WB;
+
+
+architecture behavioral of EX_WB is
+   signal instr_reg : std_logic_vector(24 downto 0) := (others => '0');
+   signal result_reg : std_logic_vector(127 downto 0) := (others => '0');
+   signal wr_en_reg : std_logic := '0';
+   signal rd_reg : std_logic_vector(4 downto 0) := (others => '0');
+begin
+
+
+   process(clk)
+   begin
+       if rising_edge(clk) then
+           if reset_bar = '0' then
+               instr_reg <= (others => '0');
+               result_reg <= (others => '0');
+               wr_en_reg <= '0';
+               rd_reg <= (others => '0');
+           elsif enable = '1' then
+               instr_reg <= ex_instr;
+               result_reg <= ex_result;
+               wr_en_reg <= ex_wr_en;
+               rd_reg <= ex_rd;
+           end if;
+       end if;
+   end process;
+
+
+   wb_instr  <= instr_reg;
+   wb_result <= result_reg;
+   wb_wr_en  <= wr_en_reg;
+   wb_rd     <= rd_reg;
+
+
+end behavioral;
+
+
+-- This is the pipeline register between EXE and WB.
+-- It carries the computed result and the writeback control information to the WB stage.

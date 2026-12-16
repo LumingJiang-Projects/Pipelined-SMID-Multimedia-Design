@@ -1,0 +1,53 @@
+library ieee;
+use ieee.std_logic_1164.all;
+
+entity tb_register_file is
+end tb_register_file;
+
+architecture sim of tb_register_file is
+    signal clk, reset_bar, write_enable : std_logic := '0';
+    signal read_addr1, read_addr2, read_addr3, write_addr : std_logic_vector(4 downto 0) := (others => '0');
+    signal read_data1, read_data2, read_data3, write_data : std_logic_vector(127 downto 0) := (others => '0');
+    signal done : boolean := false;
+begin
+    DUT: entity work.register_file
+        port map (
+            clk => clk, reset_bar => reset_bar,
+            read_addr1 => read_addr1, read_addr2 => read_addr2, read_addr3 => read_addr3,
+            read_data1 => read_data1, read_data2 => read_data2, read_data3 => read_data3,
+            write_enable => write_enable, write_addr => write_addr, write_data => write_data
+        );
+
+    clk <= not clk after 5 ns when not done else '0';
+
+    process
+    begin
+        reset_bar <= '0';
+        wait for 12 ns;
+        reset_bar <= '1';
+
+        -- Write r0 and r15
+        write_enable <= '1';
+        write_addr   <= "00000";
+        write_data   <= x"11112222333344445555666677778888";
+        wait for 10 ns;
+
+        write_addr   <= "01111";
+        write_data   <= x"AAAABBBBCCCCDDDDEEEEFFFF00001111";
+        wait for 10 ns;
+
+        write_enable <= '0';
+        read_addr1   <= "00000";
+        read_addr2   <= "01111";
+        read_addr3   <= "00001";
+        wait for 5 ns;
+
+        assert read_data1 = x"11112222333344445555666677778888" report "RF r0 read failed" severity error;
+        assert read_data2 = x"AAAABBBBCCCCDDDDEEEEFFFF00001111" report "RF r15 read failed" severity error;
+        assert read_data3 = (127 downto 0 => '0') report "RF r1 default zero failed" severity error;
+
+        report "tb_register_file PASSED" severity note;
+        done <= true;
+        wait;
+    end process;
+end sim;

@@ -1,0 +1,106 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+
+entity InstructionDecoder is
+   port (
+       instr    : in  std_logic_vector(24 downto 0);
+       rs1_addr : out std_logic_vector(4 downto 0);
+       rs2_addr : out std_logic_vector(4 downto 0);
+       rs3_addr : out std_logic_vector(4 downto 0);
+       rd_addr  : out std_logic_vector(4 downto 0);
+	   rs1_used : out std_logic;
+       rs2_used : out std_logic;
+       rs3_used : out std_logic;
+       imm16    : out std_logic_vector(15 downto 0);
+       imm5     : out std_logic_vector(4 downto 0);
+       is_li    : out std_logic;
+       is_r3    : out std_logic;
+       is_r4    : out std_logic;
+       op_r3    : out std_logic_vector(7 downto 0);
+       op_r4    : out std_logic_vector(2 downto 0)
+   );
+end InstructionDecoder;
+
+
+architecture behavioral of InstructionDecoder is
+begin
+
+
+   process(instr)
+   begin
+       -- default values
+       rs1_addr <= (others => '0');
+       rs2_addr <= (others => '0');
+       rs3_addr <= (others => '0');
+       rd_addr  <= (others => '0');
+	   rs1_used <= '0';
+       rs2_used <= '0';
+       rs3_used <= '0';
+       imm16    <= (others => '0');
+       imm5     <= (others => '0');
+       is_li    <= '0';
+       is_r3    <= '0';
+       is_r4    <= '0';
+       op_r3    <= (others => '0');
+       op_r4    <= (others => '0');
+
+
+       -- LI instruction format:
+       -- bits 24..23 = 2'b00? in this project used as LI selector
+       -- bits 23..21 = destination field index
+       -- bits 20..5 = 16-bit immediate value
+       -- bits 4..0 = destination register index (for compatibility)
+       if instr(24) = '0' then
+           is_li <= '1';
+           rs1_addr <= instr(4 downto 0);   -- source = rd for LI
+           rd_addr  <= instr(4 downto 0);
+		   rs1_used <= '1';
+           imm16    <= instr(20 downto 5);
+
+
+       -- R4 instruction format: bits 24..23 = 10
+       elsif instr(24 downto 23) = "10" then
+           is_r4 <= '1';
+           op_r4 <= instr(22 downto 20);
+           rs1_addr <= instr(9 downto 5); 
+           rs2_addr <= instr(14 downto 10);  
+           rs3_addr <= instr(19 downto 15);  
+           rd_addr  <= instr(4 downto 0);
+           rs1_used <= '1';
+           rs2_used <= '1';
+           rs3_used <= '1';
+
+
+       -- R3 instruction format: bits 24..23 = 11
+       elsif instr(24 downto 23) = "11" then
+           is_r3 <= '1';
+           op_r3 <= instr(22 downto 15);
+           rs1_addr <= instr(9 downto 5);
+           rs2_addr <= instr(14 downto 10);
+           rd_addr  <= instr(4 downto 0);
+           imm5     <= instr(14 downto 10);
+		   
+		   case instr(18 downto 15) is
+                when "0000" => -- NOP: reads nothing
+                    rs1_used <= '0';
+                    rs2_used <= '0';
+                when "0011" | "0110" | "1010" | "1100" => -- CNT1W, BCW, MLHCU, CNTLZ: only rs1
+                    rs1_used <= '1';
+                    rs2_used <= '0';
+                when others => -- Two-source R3 instructions
+                    rs1_used <= '1';
+                    rs2_used <= '1';
+            end case;
+       end if;
+   end process;
+
+
+end behavioral;
+
+
+-- This decoder separates instruction format interpretation from execution logic.
+-- LI: immediate load, source and destination are the same register
+-- R3: 3-operand register form
+-- R4: 4-operand style format used for multiply/add/subtract operations
